@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target": "ES2017",
+    "module": "None",
+    "strict": true,
+    "outDir": ".",
+    "typeRoots": ["./node_modules/@figma"]
+  },
+  "include": ["code.ts"]
+}

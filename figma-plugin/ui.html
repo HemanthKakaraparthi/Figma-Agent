@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { font-family: Inter, system-ui, sans-serif; padding: 12px; font-size: 12px; color: #222; }
+    h3 { margin: 0 0 8px 0; font-size: 13px; }
+    .row { margin: 6px 0; }
+    .ok { color: #0a7a2f; }
+    .bad { color: #b00020; }
+    .muted { color: #777; }
+    pre { background: #f5f5f5; padding: 6px; border-radius: 4px; max-height: 140px; overflow: auto; font-size: 11px; }
+    button { font: inherit; padding: 4px 8px; }
+  </style>
+</head>
+<body>
+  <h3>TestOps Design Agent Bridge</h3>
+  <div class="row">Bridge: <span id="bridge" class="muted">http://127.0.0.1:7878</span></div>
+  <div class="row">Status: <span id="status" class="muted">idle</span></div>
+  <div class="row">Last spec: <span id="lastspec" class="muted">—</span></div>
+  <div class="row"><button id="poll-now">Poll now</button> <button id="stop">Stop</button></div>
+  <pre id="log"></pre>
+
+<script>
+  // Relay messages from the UI (which has network access) to the
+  // sandboxed plugin code that actually creates Figma nodes.
+  const BRIDGE = 'http://127.0.0.1:7878';
+  let running = true;
+  const logEl = document.getElementById('log');
+  const statusEl = document.getElementById('status');
+  const lastSpecEl = document.getElementById('lastspec');
+
+  function log(msg, cls) {
+    const ts = new Date().toLocaleTimeString();
+    logEl.textContent = `[${ts}] ${msg}\n` + logEl.textContent;
+    if (cls) statusEl.className = cls;
+    statusEl.textContent = msg;
+  }
+
+  async function poll() {
+    try {
+      const r = await fetch(BRIDGE + '/next');
+      const spec = await r.json();
+      if (spec && spec.spec_id) {
+        lastSpecEl.textContent = spec.spec_id + ' — ' + (spec.title || '');
+        log('Got spec ' + spec.spec_id, 'ok');
+        parent.postMessage({ pluginMessage: { type: 'materialise', spec } }, '*');
+      } else {
+        log('No spec waiting', 'muted');
+      }
+    } catch (e) {
+      log('Bridge error: ' + e.message, 'bad');
+    }
+  }
+
+  async function ack(payload) {
+    try {
+      await fetch(BRIDGE + '/ack', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      log('Acked ' + payload.spec_id, 'ok');
+    } catch (e) {
+      log('Ack failed: ' + e.message, 'bad');
+    }
+  }
+
+  // Messages from the sandboxed plugin code
+  window.onmessage = (event) => {
+    const msg = event.data.pluginMessage;
+    if (!msg) return;
+    if (msg.type === 'ack') ack(msg.payload);
+    if (msg.type === 'log') log(msg.text);
+  };
+
+  document.getElementById('poll-now').onclick = poll;
+  document.getElementById('stop').onclick = () => { running = false; log('stopped', 'muted'); };
+
+  // Poll every 3s
+  (async () => {
+    while (running) {
+      await poll();
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  })();
+</script>
+</body>
+</html>
